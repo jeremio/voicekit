@@ -36,7 +36,9 @@ import { getSetting, setSetting } from './storage.js'
 
 const langOptions = [
   { label: 'EN', value: 'en-US' },
+  { label: 'ES', value: 'es-ES' },
   { label: 'FR', value: 'fr-FR' },
+  { label: 'DE', value: 'de-DE' },
 ]
 
 const lang = ref('en-US')
