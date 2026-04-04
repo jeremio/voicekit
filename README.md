@@ -2,6 +2,11 @@
 
 Chrome extension that combines speech-to-text and text-to-speech, built with Vue 3 + Vite and the Web Speech API.
 
+## Screenshots
+
+![Dictate tab](assets/screenshot-dictate.png)
+![Read tab](assets/screenshot-read.png)
+
 ## Features
 
 **Dictate** — Record your voice and get a real-time transcription.
