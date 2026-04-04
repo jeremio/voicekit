@@ -1,131 +1,85 @@
 <template>
   <div class="tts-panel">
-    <p class="description">
-      Select any text on a web page — it will be read aloud automatically.
-    </p>
 
-    <div class="toggle-row">
-      <label class="toggle-label">
-        <span>Auto-read on selection</span>
-        <button
-          class="toggle-btn"
-          :class="{ enabled: ttsEnabled }"
-          @click="toggleTts"
-        >
-          {{ ttsEnabled ? 'ON' : 'OFF' }}
-        </button>
-      </label>
-    </div>
-
-    <div class="settings">
-      <div class="setting-row">
-        <label>Rate</label>
-        <input
-          type="range"
-          min="0.5"
-          max="2"
-          step="0.1"
-          v-model.number="settings.rate"
-          @change="saveSettings"
-        />
-        <span class="setting-value">{{ settings.rate }}</span>
-      </div>
-
-      <div class="setting-row">
-        <label>Pitch</label>
-        <input
-          type="range"
-          min="0.5"
-          max="2"
-          step="0.1"
-          v-model.number="settings.pitch"
-          @change="saveSettings"
-        />
-        <span class="setting-value">{{ settings.pitch }}</span>
-      </div>
-
-      <div class="setting-row">
-        <label>Volume</label>
-        <input
-          type="range"
-          min="0"
-          max="1"
-          step="0.1"
-          v-model.number="settings.volume"
-          @change="saveSettings"
-        />
-        <span class="setting-value">{{ settings.volume }}</span>
-      </div>
-    </div>
-
-    <div class="manual-section">
-      <p class="section-label">Or type text to read:</p>
-      <textarea
-        v-model="manualText"
-        placeholder="Type something..."
-        rows="3"
-      ></textarea>
-      <div class="manual-controls">
-        <button class="speak-btn" @click="speakManual" :disabled="!manualText.trim()">
-          Speak
-        </button>
-        <button class="stop-btn" @click="stopSpeaking">
-          Stop
+    <section class="section">
+      <div class="row-label">
+        <div>
+          <p class="label">Auto-read on selection</p>
+          <p class="desc">Select any text on the page to hear it aloud.</p>
+        </div>
+        <button class="toggle" :class="{ on: ttsEnabled }" @click="toggleTts">
+          {{ ttsEnabled ? 'On' : 'Off' }}
         </button>
       </div>
-    </div>
+
+      <Transition name="fade">
+        <div v-if="isSpeaking" class="speaking-bar">
+          <span class="speaking-dot"></span>
+          <span class="speaking-label">Reading aloud...</span>
+          <button class="speaking-stop" @click="stopSpeak">Stop</button>
+        </div>
+      </Transition>
+    </section>
+
+    <section class="section section--grow">
+      <p class="section-title">Manual input</p>
+      <textarea v-model="text" placeholder="Type text to read aloud..." class="textarea"></textarea>
+      <div class="row-btns">
+        <button class="btn btn--primary" :disabled="!text.trim() || isSpeaking" @click="speak">Speak</button>
+        <button class="btn" :disabled="!isSpeaking" @click="stopSpeak">Stop</button>
+      </div>
+    </section>
+
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
+import { getSetting, setSetting } from '../storage.js'
+import { MSG } from '../../shared/messages.js'
+
+const props = defineProps({ lang: { type: String, required: true } })
 
 const ttsEnabled = ref(true)
-const manualText = ref('')
-const settings = ref({
-  rate: 0.9,
-  pitch: 1.1,
-  volume: 1.0,
-})
+const isSpeaking = ref(false)
+const text = ref('')
 
 onMounted(async () => {
-  const data = await chrome.storage.local.get(['ttsEnabled', 'ttsSettings'])
-  if (data.ttsEnabled !== undefined) ttsEnabled.value = data.ttsEnabled
-  if (data.ttsSettings) settings.value = data.ttsSettings
+  ttsEnabled.value = await getSetting('ttsEnabled', true)
+  chrome.runtime.onMessage.addListener(onMessage)
 })
+
+onUnmounted(() => {
+  chrome.runtime.onMessage.removeListener(onMessage)
+})
+
+function onMessage(message) {
+  if (message.type === MSG.TTS_SPEAKING) {
+    isSpeaking.value = message.speaking
+  }
+}
+
+function sendToTab(message) {
+  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+    if (tabs[0]) chrome.tabs.sendMessage(tabs[0].id, message).catch(() => {})
+  })
+}
 
 async function toggleTts() {
   ttsEnabled.value = !ttsEnabled.value
-  await chrome.storage.local.set({ ttsEnabled: ttsEnabled.value })
-  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-    chrome.tabs.sendMessage(tabs[0].id, {
-      type: 'TTS_TOGGLE',
-      enabled: ttsEnabled.value,
-    })
-  })
+  await setSetting('ttsEnabled', ttsEnabled.value)
+  sendToTab({ type: MSG.TTS_TOGGLE, enabled: ttsEnabled.value })
 }
 
-async function saveSettings() {
-  await chrome.storage.local.set({ ttsSettings: settings.value })
+async function speak() {
+  if (!text.value.trim()) return
+  const settings = await getSetting('ttsSettings', { rate: 0.9, pitch: 1.1 })
+  sendToTab({ type: MSG.TTS_SPEAK, text: text.value.trim(), settings, lang: props.lang })
 }
 
-function speakManual() {
-  if (!manualText.value.trim()) return
-  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-    chrome.tabs.sendMessage(tabs[0].id, {
-      type: 'TTS_SPEAK',
-      text: manualText.value.trim(),
-      settings: settings.value,
-    })
-  })
-}
-
-function stopSpeaking() {
-  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-    chrome.tabs.sendMessage(tabs[0].id, {
-      type: 'TTS_STOP',
-    })
-  })
+function stopSpeak() {
+  sendToTab({ type: MSG.TTS_STOP })
+  isSpeaking.value = false
 }
 </script>
 
@@ -133,128 +87,180 @@ function stopSpeaking() {
 .tts-panel {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 6px;
+  flex: 1;
+  overflow: hidden;
 }
 
-.description {
-  color: #888;
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.toggle-row {
-  background: #0f3460;
-  border-radius: 6px;
-  padding: 12px;
-}
-
-.toggle-label {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  cursor: pointer;
-}
-
-.toggle-btn {
-  padding: 4px 14px;
-  border: none;
-  border-radius: 4px;
-  font-weight: 700;
-  font-size: 12px;
-  cursor: pointer;
-  background: #444;
-  color: #888;
-  transition: background 0.2s, color 0.2s;
-}
-
-.toggle-btn.enabled {
-  background: #e94560;
-  color: white;
-}
-
-.settings {
-  background: #0f3460;
-  border-radius: 6px;
-  padding: 12px;
+.section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.setting-row {
+.section--grow {
+  flex: 1;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.section-title {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--text-muted);
+}
+
+.row-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.label {
+  font-size: 13px;
+  color: var(--text);
+  margin-bottom: 2px;
+}
+
+.desc {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.toggle {
+  flex-shrink: 0;
+  padding: 4px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  transition: all 0.15s;
+}
+
+.toggle.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+/* Speaking indicator */
+.speaking-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
 }
 
-.setting-row label {
-  width: 50px;
+.speaking-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+.speaking-label {
   font-size: 12px;
-  color: #aaa;
-}
-
-.setting-row input[type="range"] {
+  color: var(--text-muted);
   flex: 1;
-  accent-color: #e94560;
 }
 
-.setting-value {
-  width: 28px;
-  text-align: right;
-  font-size: 12px;
-  color: #ccc;
+.speaking-stop {
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  transition: all 0.15s;
 }
 
-.section-label {
-  font-size: 12px;
-  color: #888;
-  margin-bottom: 6px;
+.speaking-stop:hover {
+  color: var(--accent);
+  border-color: var(--accent);
 }
 
-.manual-section textarea {
+.textarea {
+  flex: 1;
   width: 100%;
-  background: #0f3460;
-  border: 1px solid #1a4a7a;
-  border-radius: 6px;
-  color: #e0e0e0;
-  padding: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  padding: 10px 12px;
   font-family: inherit;
   font-size: 13px;
-  resize: vertical;
+  resize: none;
+  line-height: 1.5;
+  min-height: 80px;
 }
 
-.manual-controls {
+.textarea:focus {
+  outline: none;
+  border-color: #4a4f66;
+}
+
+.row-btns {
   display: flex;
-  gap: 8px;
-  margin-top: 8px;
+  gap: 6px;
 }
 
-.speak-btn, .stop-btn {
+.btn {
   flex: 1;
   padding: 8px;
-  border: none;
-  border-radius: 5px;
-  cursor: pointer;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-muted);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
+  transition: all 0.15s;
 }
 
-.speak-btn {
-  background: #e94560;
-  color: white;
+.btn:hover:not(:disabled) {
+  color: var(--text);
+  border-color: #4a4f66;
+  background: var(--surface-2);
 }
 
-.speak-btn:disabled {
-  opacity: 0.4;
+.btn:disabled {
+  opacity: 0.35;
   cursor: not-allowed;
 }
 
-.stop-btn {
-  background: #333;
-  color: #ccc;
+.btn--primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
 }
 
-.stop-btn:hover {
-  background: #444;
+.btn--primary:hover:not(:disabled) {
+  background: var(--accent-dim);
+  border-color: var(--accent-dim);
+  color: #fff;
 }
+
+.fade-enter-active, .fade-leave-active { transition: opacity 0.2s; }
+.fade-enter-from, .fade-leave-to { opacity: 0; }
 </style>

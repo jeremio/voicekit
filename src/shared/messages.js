@@ -1,0 +1,21 @@
+export const MSG = {
+  // STT
+  STT_START:    'STT_START',
+  STT_STOP:     'STT_STOP',
+  STT_RESULT:   'STT_RESULT',
+  STT_ERROR:    'STT_ERROR',
+  STT_STOPPED:  'STT_STOPPED',
+
+  // TTS
+  TTS_TOGGLE:   'TTS_TOGGLE',
+  TTS_LANG:     'TTS_LANG',
+  TTS_SPEAK:    'TTS_SPEAK',
+  TTS_STOP:     'TTS_STOP',
+  TTS_SPEAKING: 'TTS_SPEAKING',
+
+  // Page state
+  FIELD_STATUS: 'FIELD_STATUS',
+
+  // Inject
+  INJECT_TEXT:  'INJECT_TEXT',
+}

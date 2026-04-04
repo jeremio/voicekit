@@ -1,284 +1,325 @@
 <template>
   <div class="stt-panel">
-    <div class="transcription-box" :class="{ listening: isListening }">
-      <p v-if="!transcript && !interimTranscript" class="placeholder">
-        Click the button and start speaking...
+
+    <!-- Transcript -->
+    <div class="transcript-box" :class="{ recording: isListening }">
+      <p v-if="!transcript && !interim" class="placeholder">
+        Press Record and start speaking...
       </p>
       <p v-else class="transcript-text">
-        {{ transcript }}
-        <span class="interim">{{ interimTranscript }}</span>
+        {{ transcript }}<span class="interim">{{ interim }}</span>
       </p>
     </div>
 
-    <div class="controls">
-      <button
-        class="record-btn"
-        :class="{ active: isListening }"
-        @click="toggleRecording"
-        :disabled="!speechSupported"
-      >
-        {{ isListening ? 'Stop' : 'Record' }}
-      </button>
+    <!-- Record button -->
+    <button class="rec-btn" :class="{ active: isListening }" @click="toggle">
+      <span class="rec-dot" :class="{ pulse: isListening }"></span>
+      {{ isListening ? 'Stop recording' : 'Record' }}
+    </button>
 
-      <button
-        class="action-btn"
-        @click="copyToClipboard"
-        :disabled="!transcript"
-        title="Copy to clipboard"
-      >
-        Copy
+    <!-- Secondary actions -->
+    <div v-if="transcript" class="actions">
+      <button class="action-btn" @click="copy">Copy</button>
+      <button class="action-btn" :class="{ 'action-btn--warn': !fieldActive }" @click="inject">
+        Inject into page
       </button>
-
-      <button
-        class="action-btn"
-        @click="injectIntoPage"
-        :disabled="!transcript"
-        title="Inject into active field"
-      >
-        Inject
-      </button>
-
-      <button
-        class="action-btn danger"
-        @click="clearTranscript"
-        :disabled="!transcript && !interimTranscript"
-        title="Clear"
-      >
-        Clear
-      </button>
+      <button class="action-btn action-btn--danger" @click="clear">Clear</button>
     </div>
 
-    <p v-if="!speechSupported" class="error">
-      Speech Recognition is not supported in this browser.
-    </p>
+    <!-- Field status -->
+    <Transition name="fade">
+      <p v-if="transcript && !fieldActive" class="field-hint">
+        Click a text field on the page before injecting.
+      </p>
+    </Transition>
 
-    <p v-if="statusMessage" class="status">{{ statusMessage }}</p>
+    <!-- Toast -->
+    <Transition name="fade">
+      <p v-if="toast" class="toast" :class="toast.type">{{ toast.text }}</p>
+    </Transition>
 
-    <History :entries="history" @delete="deleteEntry" />
+    <!-- History -->
+    <History :entries="history" @delete="removeEntry" @copy="copyText" @clear="clearAll" />
+
   </div>
 </template>
 
 <script setup>
-import { ref, onUnmounted } from 'vue'
+import { ref, onMounted, onUnmounted, watch } from 'vue'
 import History from './History.vue'
-import { loadHistory, saveEntry, deleteEntry as removeEntry } from '../storage.js'
+import { loadHistory, saveEntry, deleteEntry, clearHistory } from '../storage.js'
+import { MSG } from '../../shared/messages.js'
 
-const speechSupported = 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window
+const props = defineProps({ lang: { type: String, required: true } })
 
 const isListening = ref(false)
 const transcript = ref('')
-const interimTranscript = ref('')
-const statusMessage = ref('')
+const interim = ref('')
+const toast = ref(null)
 const history = ref([])
+const fieldActive = ref(false)
 
-let recognition = null
-
-async function init() {
+onMounted(async () => {
   history.value = await loadHistory()
-}
+  chrome.runtime.onMessage.addListener(onMessage)
+})
 
-init()
+onUnmounted(() => {
+  chrome.runtime.onMessage.removeListener(onMessage)
+  if (isListening.value) sendToTab({ type: MSG.STT_STOP })
+})
 
-function buildRecognition() {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition
-  const rec = new SR()
-  rec.lang = 'en-US'
-  rec.continuous = true
-  rec.interimResults = true
-
-  rec.onresult = (event) => {
-    let interim = ''
-    let final = transcript.value
-
-    for (let i = event.resultIndex; i < event.results.length; i++) {
-      const result = event.results[i]
-      if (result.isFinal) {
-        final += result[0].transcript
-      } else {
-        interim += result[0].transcript
-      }
-    }
-
-    transcript.value = final
-    interimTranscript.value = interim
-  }
-
-  rec.onerror = (event) => {
-    statusMessage.value = `Error: ${event.error}`
-    isListening.value = false
-  }
-
-  rec.onend = () => {
-    if (isListening.value) {
-      rec.start()
-    }
-  }
-
-  return rec
-}
-
-async function toggleRecording() {
+watch(() => props.lang, (newLang) => {
   if (isListening.value) {
-    stopRecording()
-  } else {
-    startRecording()
+    sendToTab({ type: MSG.STT_STOP })
+    setTimeout(() => sendToTab({ type: MSG.STT_START, lang: newLang }), 200)
+  }
+})
+
+function onMessage(message) {
+  switch (message.type) {
+    case MSG.STT_RESULT:
+      if (message.finalDelta) transcript.value += message.finalDelta
+      interim.value = message.interim ?? ''
+      break
+    case MSG.STT_ERROR:
+      showToast(friendlyError(message.error), 'error')
+      isListening.value = false
+      break
+    case MSG.STT_STOPPED:
+      isListening.value = false
+      break
+    case MSG.FIELD_STATUS:
+      fieldActive.value = message.active
+      break
   }
 }
 
-function startRecording() {
-  if (!speechSupported) return
-  statusMessage.value = ''
-  recognition = buildRecognition()
-  recognition.start()
+function sendToTab(message) {
+  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+    const tab = tabs[0]
+    if (!tab) return
+
+    const url = tab.url ?? ''
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      showToast('Open a website first — STT does not work on this page.', 'error')
+      isListening.value = false
+      return
+    }
+
+    chrome.tabs.sendMessage(tab.id, message).catch(() => {
+      showToast('Could not reach the page. Try refreshing it.', 'error')
+      isListening.value = false
+    })
+  })
+}
+
+async function toggle() {
+  if (isListening.value) await stop()
+  else start()
+}
+
+function start() {
+  transcript.value = ''
+  interim.value = ''
+  toast.value = null
+  sendToTab({ type: MSG.STT_START, lang: props.lang })
   isListening.value = true
 }
 
-async function stopRecording() {
-  if (!recognition) return
+async function stop() {
+  sendToTab({ type: MSG.STT_STOP })
   isListening.value = false
-  recognition.stop()
-  recognition = null
-  interimTranscript.value = ''
-
+  interim.value = ''
   if (transcript.value.trim()) {
     const entry = await saveEntry(transcript.value.trim())
     history.value.unshift(entry)
   }
 }
 
-async function copyToClipboard() {
-  if (!transcript.value) return
-  await navigator.clipboard.writeText(transcript.value)
-  flashStatus('Copied to clipboard')
+async function copy() { await copyText(transcript.value) }
+
+async function copyText(text) {
+  if (!text) return
+  await navigator.clipboard.writeText(text)
+  showToast('Copied to clipboard')
 }
 
-function injectIntoPage() {
+function inject() {
   if (!transcript.value) return
-  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-    chrome.tabs.sendMessage(tabs[0].id, {
-      type: 'INJECT_TEXT',
-      text: transcript.value,
-    })
-    flashStatus('Injected into page')
-  })
+  sendToTab({ type: MSG.INJECT_TEXT, text: transcript.value })
+  showToast('Injected into page')
 }
 
-function clearTranscript() {
+function clear() {
   transcript.value = ''
-  interimTranscript.value = ''
+  interim.value = ''
 }
 
-async function deleteEntry(id) {
-  await removeEntry(id)
+async function removeEntry(id) {
+  await deleteEntry(id)
   history.value = history.value.filter((e) => e.id !== id)
 }
 
-function flashStatus(msg) {
-  statusMessage.value = msg
-  setTimeout(() => (statusMessage.value = ''), 2000)
+async function clearAll() {
+  await clearHistory()
+  history.value = []
 }
 
-onUnmounted(() => {
-  if (recognition) recognition.stop()
-})
+function friendlyError(error) {
+  const map = {
+    'not-allowed': 'Microphone access denied. Allow it for this site and retry.',
+    'no-speech': 'No speech detected.',
+    'not-supported': 'Speech recognition is not supported in this browser.',
+    'network': 'Network error. Check your connection.',
+  }
+  return map[error] ?? `Error: ${error}`
+}
+
+let toastTimer = null
+function showToast(text, type = 'success') {
+  clearTimeout(toastTimer)
+  toast.value = { text, type }
+  toastTimer = setTimeout(() => (toast.value = null), 3000)
+}
 </script>
 
 <style scoped>
 .stt-panel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+  flex: 1;
+  overflow: hidden;
 }
 
-.transcription-box {
+/* Transcript */
+.transcript-box {
   min-height: 100px;
-  background: #0f3460;
-  border: 1px solid #1a4a7a;
-  border-radius: 6px;
-  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
   transition: border-color 0.2s;
+  overflow-y: auto;
 }
 
-.transcription-box.listening {
-  border-color: #e94560;
+.transcript-box.recording {
+  border-color: var(--accent);
 }
 
 .placeholder {
-  color: #666;
+  color: var(--text-muted);
   font-style: italic;
 }
 
 .transcript-text {
-  line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;
+  line-height: 1.6;
 }
 
 .interim {
-  color: #888;
+  color: var(--text-muted);
 }
 
-.controls {
+/* Record button */
+.rec-btn {
+  width: 100%;
   display: flex;
+  align-items: center;
+  justify-content: center;
   gap: 8px;
-}
-
-.record-btn {
-  flex: 2;
-  padding: 8px;
+  padding: 11px;
   border: none;
-  border-radius: 5px;
-  background: #e94560;
-  color: white;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
   font-weight: 600;
-  cursor: pointer;
-  transition: background 0.2s;
+  transition: background 0.15s;
 }
 
-.record-btn.active {
-  background: #c0392b;
+.rec-btn.active {
+  background: var(--accent-dim);
 }
 
-.record-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+.rec-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fff;
+  flex-shrink: 0;
+}
+
+.rec-dot.pulse {
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+/* Secondary actions */
+.actions {
+  display: flex;
+  gap: 6px;
 }
 
 .action-btn {
   flex: 1;
-  padding: 8px;
-  border: 1px solid #0f3460;
-  border-radius: 5px;
+  padding: 7px 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   background: transparent;
-  color: #ccc;
-  cursor: pointer;
+  color: var(--text-muted);
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+
+.action-btn:hover {
+  color: var(--text);
+  border-color: #4a4f66;
+  background: var(--surface-2);
+}
+
+.action-btn--danger:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: transparent;
+}
+
+.action-btn--warn {
+  border-color: #5a4a2a;
+  color: #a08050;
+}
+
+.field-hint {
+  font-size: 11px;
+  color: #a08050;
+  padding: 0 2px;
+}
+
+/* Toast */
+.toast {
   font-size: 12px;
-  transition: background 0.2s, color 0.2s;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
 }
 
-.action-btn:hover:not(:disabled) {
-  background: #0f3460;
-  color: white;
+.toast.success {
+  color: #6ee7b7;
+  background: #052e16;
+  border-color: #065f46;
 }
 
-.action-btn:disabled {
-  opacity: 0.3;
-  cursor: not-allowed;
+.toast.error {
+  color: #fca5a5;
+  background: #1c0a0a;
+  border-color: #7f1d1d;
 }
 
-.action-btn.danger:hover:not(:disabled) {
-  background: #3d1a1a;
-  border-color: #e94560;
-  color: #e94560;
-}
-
-.error {
-  color: #e94560;
-  font-size: 12px;
-}
-
-.status {
-  color: #4caf50;
-  font-size: 12px;
-}
+.fade-enter-active, .fade-leave-active { transition: opacity 0.2s; }
+.fade-enter-from, .fade-leave-to { opacity: 0; }
 </style>

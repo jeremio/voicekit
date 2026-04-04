@@ -1,147 +1,171 @@
 <template>
-  <div class="history" v-if="entries.length > 0">
+  <div v-if="entries.length > 0" class="history">
     <div class="history-header">
       <span class="history-title">History</span>
-      <span class="history-count">{{ entries.length }}</span>
+      <span class="badge">{{ entries.length }}</span>
+      <button class="clear-all" @click="$emit('clear')">Clear all</button>
     </div>
-    <ul class="history-list">
-      <li
-        v-for="entry in entries"
-        :key="entry.id"
-        class="history-item"
-      >
-        <div class="entry-meta">{{ formatDate(entry.createdAt) }}</div>
-        <p class="entry-text">{{ entry.text }}</p>
-        <div class="entry-actions">
-          <button @click="copy(entry.text)" class="entry-btn">Copy</button>
-          <button @click="$emit('delete', entry.id)" class="entry-btn danger">Delete</button>
+    <ul class="list">
+      <li v-for="entry in entries" :key="entry.id" class="item">
+        <div class="item-top">
+          <span class="item-date">{{ formatDate(entry.createdAt) }}</span>
+          <div class="item-actions">
+            <button class="item-btn" @click="$emit('copy', entry.text)">Copy</button>
+            <button class="item-btn item-btn--danger" @click="$emit('delete', entry.id)">Delete</button>
+          </div>
         </div>
+        <p class="item-text">{{ entry.text }}</p>
       </li>
     </ul>
+  </div>
+  <div v-else class="empty">
+    <p>No recordings yet.</p>
   </div>
 </template>
 
 <script setup>
-defineProps({
-  entries: {
-    type: Array,
-    default: () => [],
-  },
-})
-
-defineEmits(['delete'])
-
-async function copy(text) {
-  await navigator.clipboard.writeText(text)
-}
+defineProps({ entries: { type: Array, default: () => [] } })
+defineEmits(['delete', 'copy', 'clear'])
 
 function formatDate(iso) {
-  const d = new Date(iso)
-  return d.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
+  return new Date(iso).toLocaleString('en-US', {
+    month: 'short', day: 'numeric',
+    hour: '2-digit', minute: '2-digit',
   })
 }
 </script>
 
 <style scoped>
 .history {
-  border-top: 1px solid #0f3460;
-  padding-top: 12px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  gap: 6px;
+}
+
+.empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font-size: 12px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
 }
 
 .history-header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .history-title {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
-  color: #888;
   text-transform: uppercase;
   letter-spacing: 0.5px;
+  color: var(--text-muted);
 }
 
-.history-count {
-  font-size: 11px;
-  background: #0f3460;
-  color: #aaa;
+.badge {
+  font-size: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
   padding: 1px 6px;
-  border-radius: 10px;
+  border-radius: 999px;
 }
 
-.history-list {
+.clear-all {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-muted);
+  background: none;
+  border: none;
+  padding: 0;
+  transition: color 0.15s;
+}
+
+.clear-all:hover {
+  color: var(--accent);
+}
+
+.list {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  max-height: 160px;
+  gap: 1px;
   overflow-y: auto;
+  flex: 1;
 }
 
-.history-list::-webkit-scrollbar {
-  width: 4px;
-}
+.list::-webkit-scrollbar { width: 4px; }
+.list::-webkit-scrollbar-track { background: transparent; }
+.list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
 
-.history-list::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.history-list::-webkit-scrollbar-thumb {
-  background: #0f3460;
-  border-radius: 2px;
-}
-
-.history-item {
-  background: #0f3460;
-  border-radius: 6px;
+.item {
   padding: 8px 10px;
+  border-radius: var(--radius);
+  transition: background 0.1s;
 }
 
-.entry-meta {
+.item:hover {
+  background: var(--surface);
+}
+
+.item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 3px;
+}
+
+.item-date {
   font-size: 10px;
-  color: #666;
-  margin-bottom: 4px;
+  color: var(--text-muted);
 }
 
-.entry-text {
+.item-actions {
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.item:hover .item-actions {
+  opacity: 1;
+}
+
+.item-text {
   font-size: 12px;
+  color: var(--text);
   line-height: 1.5;
-  color: #ccc;
   white-space: pre-wrap;
   word-break: break-word;
-  margin-bottom: 6px;
 }
 
-.entry-actions {
-  display: flex;
-  gap: 6px;
-}
-
-.entry-btn {
-  padding: 2px 10px;
-  border: 1px solid #1a4a7a;
+.item-btn {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
   border-radius: 4px;
   background: transparent;
-  color: #aaa;
-  font-size: 11px;
-  cursor: pointer;
-  transition: background 0.2s;
+  color: var(--text-muted);
+  font-size: 10px;
+  transition: all 0.15s;
 }
 
-.entry-btn:hover {
-  background: #1a4a7a;
-  color: white;
+.item-btn:hover {
+  color: var(--text);
+  border-color: #4a4f66;
 }
 
-.entry-btn.danger:hover {
-  background: #3d1a1a;
-  border-color: #e94560;
-  color: #e94560;
+.item-btn--danger:hover {
+  color: var(--accent);
+  border-color: var(--accent);
 }
 </style>

@@ -23,3 +23,16 @@ export async function deleteEntry(id) {
   const updated = history.filter((e) => e.id !== id)
   await chrome.storage.local.set({ [HISTORY_KEY]: updated })
 }
+
+export async function clearHistory() {
+  await chrome.storage.local.set({ [HISTORY_KEY]: [] })
+}
+
+export async function getSetting(key, fallback) {
+  const data = await chrome.storage.local.get(key)
+  return data[key] ?? fallback
+}
+
+export async function setSetting(key, value) {
+  await chrome.storage.local.set({ [key]: value })
+}
