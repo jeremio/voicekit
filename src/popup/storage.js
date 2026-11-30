@@ -9,7 +9,7 @@ export async function loadHistory() {
 export async function saveEntry(text) {
   const history = await loadHistory()
   const entry = {
-    id: Date.now().toString(),
+    id: crypto.randomUUID(),
     text,
     createdAt: new Date().toISOString(),
   }

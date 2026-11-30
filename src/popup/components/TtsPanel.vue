@@ -40,12 +40,12 @@ import { MSG } from '../../shared/messages.js'
 
 const props = defineProps({ lang: { type: String, required: true } })
 
-const ttsEnabled = ref(true)
+const ttsEnabled = ref(false)
 const isSpeaking = ref(false)
 const text = ref('')
 
 onMounted(async () => {
-  ttsEnabled.value = await getSetting('ttsEnabled', true)
+  ttsEnabled.value = await getSetting('ttsEnabled', false)
   chrome.runtime.onMessage.addListener(onMessage)
 })
 
@@ -68,7 +68,6 @@ function sendToTab(message) {
 async function toggleTts() {
   ttsEnabled.value = !ttsEnabled.value
   await setSetting('ttsEnabled', ttsEnabled.value)
-  sendToTab({ type: MSG.TTS_TOGGLE, enabled: ttsEnabled.value })
 }
 
 async function speak() {

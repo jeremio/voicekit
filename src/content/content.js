@@ -1,8 +1,10 @@
 // Content script — runs in every web page.
 // Handles STT, TTS, text injection, and page state reporting.
 
+import { injectText, isEditable } from './inject.js'
+
 // --- State ---
-let ttsEnabled = true
+let ttsEnabled = false // lecture auto de la sélection : désactivée par défaut
 let ttsLang = 'en-US'
 let selectionTimer = null
 let sttRecognition = null
@@ -15,6 +17,16 @@ chrome.storage.local.get(['ttsEnabled', 'lang']).then((data) => {
   if (data.lang) ttsLang = data.lang
 })
 
+// Réglages partagés : chaque onglet suit chrome.storage, sans message du panneau
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'local') return
+  if (changes.ttsEnabled) {
+    ttsEnabled = changes.ttsEnabled.newValue ?? false
+    if (!ttsEnabled) window.speechSynthesis.cancel()
+  }
+  if (changes.lang?.newValue) ttsLang = changes.lang.newValue
+})
+
 voices = window.speechSynthesis.getVoices()
 window.speechSynthesis.onvoiceschanged = () => {
   voices = window.speechSynthesis.getVoices()
@@ -22,11 +34,6 @@ window.speechSynthesis.onvoiceschanged = () => {
 
 // ========== Field status ==========
 // Track focused editable elements and notify the panel.
-
-function isEditable(el) {
-  if (!el) return false
-  return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable
-}
 
 document.addEventListener('focusin', (e) => {
   if (isEditable(e.target)) {
@@ -134,35 +141,6 @@ function notify(message) {
   chrome.runtime.sendMessage(message).catch(() => {})
 }
 
-// ========== Inject ==========
-
-function injectText(text) {
-  const el = document.activeElement
-  if (!el) return
-
-  if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
-    const start = el.selectionStart ?? el.value.length
-    const end = el.selectionEnd ?? el.value.length
-    el.value = el.value.slice(0, start) + text + el.value.slice(end)
-    el.selectionStart = el.selectionEnd = start + text.length
-    el.dispatchEvent(new Event('input', { bubbles: true }))
-    return
-  }
-
-  if (el.isContentEditable) {
-    const sel = window.getSelection()
-    if (sel && sel.rangeCount > 0) {
-      const range = sel.getRangeAt(0)
-      range.deleteContents()
-      range.insertNode(document.createTextNode(text))
-      range.collapse(false)
-      sel.removeAllRanges()
-      sel.addRange(range)
-      el.dispatchEvent(new Event('input', { bubbles: true }))
-    }
-  }
-}
-
 // ========== Messages ==========
 
 chrome.runtime.onMessage.addListener((message) => {
@@ -172,14 +150,6 @@ chrome.runtime.onMessage.addListener((message) => {
       break
     case 'STT_STOP':
       stopSTT()
-      break
-    case 'TTS_TOGGLE':
-      ttsEnabled = message.enabled
-      if (message.lang) ttsLang = message.lang
-      if (!ttsEnabled) window.speechSynthesis.cancel()
-      break
-    case 'TTS_LANG':
-      ttsLang = message.lang
       break
     case 'TTS_SPEAK':
       speakText(message.text, message.settings ?? {}, message.lang ?? null)

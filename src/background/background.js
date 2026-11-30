@@ -1,12 +1,4 @@
-// Service worker — opens side panel on icon click, syncs TTS state on tab switch.
+// Service worker — opens side panel on icon click.
+// Les réglages (lecture auto, langue) sont lus par chaque onglet via chrome.storage.onChanged.
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })
-
-chrome.tabs.onActivated.addListener(async ({ tabId }) => {
-  const data = await chrome.storage.local.get(['ttsEnabled', 'lang'])
-  chrome.tabs.sendMessage(tabId, {
-    type: 'TTS_TOGGLE',
-    enabled: data.ttsEnabled !== undefined ? data.ttsEnabled : true,
-    lang: data.lang ?? 'en-US',
-  }).catch(() => {})
-})

@@ -98,17 +98,16 @@ function onMessage(message) {
 function sendToTab(message) {
   chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
     const tab = tabs[0]
-    if (!tab) return
-
-    const url = tab.url ?? ''
-    if (!url.startsWith('http://') && !url.startsWith('https://')) {
-      showToast('Open a website first — STT does not work on this page.', 'error')
+    if (!tab) {
+      showToast('No active tab. Open a website first.', 'error')
       isListening.value = false
       return
     }
 
+    // Pas de contrôle d'URL (il exigerait la permission "tabs") : sur chrome:// ou une page
+    // ouverte avant l'installation, le script de contenu est absent et l'envoi échoue.
     chrome.tabs.sendMessage(tab.id, message).catch(() => {
-      showToast('Could not reach the page. Try refreshing it.', 'error')
+      showToast('Could not reach the page. Open a website, or refresh it if it was already open.', 'error')
       isListening.value = false
     })
   })

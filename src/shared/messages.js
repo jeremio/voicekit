@@ -7,8 +7,6 @@ export const MSG = {
   STT_STOPPED:  'STT_STOPPED',
 
   // TTS
-  TTS_TOGGLE:   'TTS_TOGGLE',
-  TTS_LANG:     'TTS_LANG',
   TTS_SPEAK:    'TTS_SPEAK',
   TTS_STOP:     'TTS_STOP',
   TTS_SPEAKING: 'TTS_SPEAKING',

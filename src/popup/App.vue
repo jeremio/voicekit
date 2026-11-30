@@ -48,13 +48,9 @@ onMounted(async () => {
   lang.value = await getSetting('lang', 'en-US')
 })
 
+// Les onglets suivent la langue via chrome.storage.onChanged
 watch(lang, async (value) => {
   await setSetting('lang', value)
-  chrome.tabs.query({}, (tabs) => {
-    tabs.forEach((tab) => {
-      chrome.tabs.sendMessage(tab.id, { type: 'TTS_LANG', lang: value }).catch(() => {})
-    })
-  })
 })
 </script>
 
