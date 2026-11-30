@@ -1,11 +1,10 @@
 {
   "manifest_version": 3,
   "name": "VoiceKit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Text-to-speech and speech-to-text Chrome extension",
   "permissions": [
     "activeTab",
-    "tabs",
     "storage",
     "sidePanel"
   ],
