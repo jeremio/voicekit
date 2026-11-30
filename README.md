@@ -14,10 +14,11 @@ Chrome extension that combines speech-to-text and text-to-speech, built with Vue
 - Copy to clipboard
 - Automatic transcription history
 
-**Read** — Select text on any page to hear it read aloud.
-- Toggle auto-read on selection
+**Read** — Hear text read aloud.
+- Optional auto-read on selection (off by default)
 - Manual text input
-- EN / FR language support
+
+**Languages** — EN / ES / FR / DE, for both dictation and reading.
 
 **Settings** — Adjust reading rate and pitch.
 
@@ -36,7 +37,7 @@ Chrome extension that combines speech-to-text and text-to-speech, built with Vue
 ```bash
 git clone https://github.com/jeremio/voicekit.git
 cd voicekit
-npm install
+npm ci
 npm run build
 ```
 
@@ -49,11 +50,13 @@ Then load the `dist/` folder as an unpacked extension.
 
 ## Notes
 
-- No data leaves your device — everything runs locally via the Web Speech API.
-- Microphone permission is requested per site by the content script (Chrome requirement).
+- **Dictation is not local**: Chrome's Web Speech API sends the audio to Google's servers for recognition. Text-to-speech uses the voices installed on your OS.
+- Microphone permission is requested per site by the content script (Chrome requirement). It is granted **to the website itself**, which can then use the microphone on its own: revoke it from the site settings (padlock icon) if needed.
+- Settings (auto-read, language) are shared by all tabs through `chrome.storage`.
 - History is capped at 50 entries and stored in `chrome.storage.local`.
 - TTS voice quality depends on voices installed on your OS.
-- Injection does not work on `chrome://` pages or canvas-based editors (Google Docs).
+- Injection uses `document.execCommand('insertText')` (works with React/Vue fields and keeps undo), with a manual fallback. It does not work on `chrome://` pages or canvas-based editors (Google Docs).
+- Pages opened before the extension was installed must be refreshed.
 
 ## Tech stack
 

@@ -13,8 +13,18 @@ TAG="v$VERSION"
 
 echo "Releasing $TAG..."
 
-# Update version in package.json
+if [ -n "$(git status --porcelain)" ]; then
+  echo "Working tree not clean, commit or stash first."
+  exit 1
+fi
+
+# Checks before touching anything
+npm run lint
+npm test
+
+# Update version in package.json and manifest.json (Chrome reads the manifest)
 npm version "$VERSION" --no-git-tag-version
+node -e "const fs=require('fs');const m=JSON.parse(fs.readFileSync('manifest.json','utf8'));m.version='$VERSION';fs.writeFileSync('manifest.json',JSON.stringify(m,null,2)+'\n')"
 
 # Build
 npm run build
@@ -24,7 +34,7 @@ rm -f voicekit.zip
 cd dist && zip -r ../voicekit.zip . && cd ..
 
 # Commit + tag
-git add package.json package-lock.json
+git add package.json package-lock.json manifest.json
 git commit -m "chore: release $TAG"
 git tag "$TAG"
 git push
